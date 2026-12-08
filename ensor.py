@@ -12,7 +12,7 @@ import warnings
 ### ================= ###
 
 
-def plot_image(image, percentile = [0., 100.], ax = None, cmap = 'gray_r', figsize = (6,6), origin = 'lower', norm = None, plot_colorbar = False, title = ''):
+def plot_image(image, percentile = [0., 100.], ax = None, cmap = 'gray', figsize = (6,6), origin = 'lower', norm = None, plot_colorbar = False, title = ''):
 
     if ax is None:
         plt.figure(figsize = figsize)
@@ -318,11 +318,13 @@ def mtf(x, m=0.5, x_max=100.0):
 
 
 
-def mtf_inverse(x, alpha = 0.2, crop_fraction = 1, x_max = 100):
+def mtf_inverse_v2(x, alpha = 0.2, crop_fraction = 1, x_max = 100):
     """
     Instead of doing the standard MTF (see above) and providing an m, instead, we can calculate what the ideal m should be for a given image.
     This is done instead setting an alpha parameter, which is essentially the target brightness, and calculating what m should be to 
     ensure that the average brightness of the image is at alpha. 
+
+    Similar to `mtf_inverse`, but instead of giving x_max_percentile, you give x_max.
     
     E.g., if alpha = 0.2, then calculate m to ensure the average brightness of this image to lands at 20% of maximum after applying MTF.
 
@@ -336,6 +338,45 @@ def mtf_inverse(x, alpha = 0.2, crop_fraction = 1, x_max = 100):
     assert crop_fraction >= 0 and crop_fraction <= 1, "crop_fraction should be between 0 and 1"
 
     # Normalize x by x_max
+    x_norm = np.clip(np.asanyarray(x, dtype=float) / x_max, 0.0, 1.0)
+
+    # Get average intensity x by zooming in on center of (assumed to be square) image.
+    central_crop_size = int(crop_fraction * x_norm.shape[1])
+    central_crop_low_edge = x_norm.shape[1]//2 - central_crop_size//2
+    central_crop_high_edge = x_norm.shape[1]//2 + central_crop_size//2
+
+    normalized_data_selected = x_norm[central_crop_low_edge:central_crop_high_edge, central_crop_low_edge:central_crop_high_edge]
+    
+    x_mean = np.mean(normalized_data_selected)
+
+    target_m = (x_mean - alpha * x_mean) / (x_mean - 2 * alpha * x_mean + alpha)
+
+    return mtf(x_norm, m=target_m, x_max=1.0)#We already normalized so x_max = 1
+
+
+
+def mtf_inverse(x, alpha = 0.2, crop_fraction = 1, x_max_percentile = 100):
+    """
+    Instead of doing the standard MTF (see above) and providing an m, instead, we can calculate what the ideal m should be for a given image.
+    This is done instead setting an alpha parameter, which is essentially the target brightness, and calculating what m should be to 
+    ensure that the average brightness of the image is at alpha. 
+    
+    Similar to `mtf_inverse_v2`, but instead of giving x_max, you give x_max_percentile. This means this should automatically adjust and work well-ish for any input units.
+
+    E.g., if alpha = 0.2, then calculate m to ensure the average brightness of this image to lands at 20% of maximum after applying MTF.
+
+    The "average brightness" is calculated at a cutout of the image at the center, with a size of crop_fraction*size. 
+    This typically works well for images with e.g., a central galaxy. 
+
+    This is what we did for GZ JWST Cosmos-Web.
+
+    This also implicitly assumes the image is a square...
+    """
+    assert crop_fraction >= 0 and crop_fraction <= 1, "crop_fraction should be between 0 and 1"
+
+    # Normalize x by x_max
+    x_max = np.percentile(np.asanyarray(x, dtype=float), x_max_percentile)
+
     x_norm = np.clip(np.asanyarray(x, dtype=float) / x_max, 0.0, 1.0)
 
     # Get average intensity x by zooming in on center of (assumed to be square) image.
@@ -501,7 +542,7 @@ def calculate_x_knee(Q, weight, stretch, m):
 
 
 
-def make_image(imgs, bands, weights = None, func = None, clip=True, offset = 0.0, eps = 1e-10, apply_lupton = True, **func_kwargs):
+def make_image(imgs, bands, weights = None, func = None, clip=True, offset = 0.0, eps = 1e-10, apply_lupton = True, return_prescaled = False, **func_kwargs):
     '''
     DESCRIPTION
     -----------
@@ -539,6 +580,9 @@ def make_image(imgs, bands, weights = None, func = None, clip=True, offset = 0.0
     apply_lupton : bool, default True
         Whether to combine the bands into an rgb according to the scheme described in Lupton+2004. Strongly advised to keep this to True, as this setting ensures that the colors are retained, even in saturated objects. In general, images will look more colorful when apply_lupton = True.
 
+    return_prescaled : bool, default False
+        Whether to also return the pre-scaled iamges (but after applying the weighting and offset). Not really useful for users, only used for debugging purposes.
+
     **func_kwargs
         Any other arguments will be passed straight to `func'.
         
@@ -572,7 +616,7 @@ def make_image(imgs, bands, weights = None, func = None, clip=True, offset = 0.0
         )
     ```
 
-    Image you have four bands, e.g., F115W, F150W, F200W, F227W, and F444W. You could combine them like the example below. Here, F115W and F150W are combined in the blue channel, F200W and F227W are combined to the green channel, and F444W is put in the red channel.
+    Image you have five bands, e.g., F115W, F150W, F200W, F227W, and F444W. You could combine them like the example below. Here, F115W and F150W are combined in the blue channel, F200W and F227W are combined to the green channel, and F444W is put in the red channel.
     ```
     weights = dict(
         F115W = (0, 0, 0.3),
@@ -654,5 +698,130 @@ def make_image(imgs, bands, weights = None, func = None, clip=True, offset = 0.0
     # Clip
     if clip:
         rgb = np.clip(rgb,0,1) 
+
+    # Return
+    if return_prescaled:
+        rgb_prescaled = np.stack([r,g,b], axis=-1)
+        return rgb, rgb_prescaled
+    else:
+        return rgb
+
+
+
+def calculate_cdf(lst):
+
+    # Drop NaNs and convert to 1D NumPy array
+    vals = np.asarray(lst, dtype=float)
+    vals = vals[~np.isnan(vals)]
+    
+    sorted_vals = np.sort(vals)
+    cdf = np.arange(1, len(sorted_vals) + 1) / len(sorted_vals)
+    return sorted_vals, cdf
+
+    
+
+def plot_diagnostic_single(img, func, plot_logscale = True, input_range = None, **kwargs,):
+
+    greyscale = func(img, **kwargs)
+
+    plt.figure(figsize = (4 * 3, 4))
+
+    plt.subplot(1,3,1)
+    plot_image(greyscale, ax = plt.gca(), cmap = 'gray')
+
+    plt.subplot(1,3,2)
+
+
+    x, cdf = calculate_cdf(np.array(img).flatten())
+    plt.plot(x, cdf)
         
-    return rgb
+
+    plt.ylim(-0.05,1.05)
+    if input_range is not None:
+        plt.xlim(input_range)
+            
+    plt.ylabel('CDF', fontsize = 16)
+    plt.xlabel('Input data', fontsize = 16)
+    plt.xticks(fontsize = 14)
+    plt.yticks(fontsize = 14)
+    plt.grid(True, alpha = 0.5)
+
+    if plot_logscale:
+        plt.xscale('log')
+        
+    
+    plt.subplot(1,3,3)
+
+    plt.scatter(np.array(img).flatten(), np.array(greyscale).flatten(), s = 1)
+
+    plt.ylim(-0.05,1.05)
+    if input_range is not None:
+        plt.xlim(input_range)
+        
+    plt.ylabel('Output pixel value', fontsize = 16)
+    plt.xlabel('Input data', fontsize = 16)
+    plt.xticks(fontsize = 14)
+    plt.yticks(fontsize = 14)
+    plt.grid(True, alpha = 0.5)
+
+    if plot_logscale:
+        plt.xscale('log')
+    
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_diagnostic_color(imgs, bands, weights, func, plot_logscale = True, input_range = None, **kwargs,):
+    
+    rgb, rgb_prescaled = make_image(imgs, bands, weights, func, return_prescaled = True, **kwargs,)
+
+    plt.figure(figsize = (4 * 3, 4))
+
+    plt.subplot(1,3,1)
+    plot_image(rgb, ax = plt.gca())
+
+
+
+    
+    plt.subplot(1,3,2)
+
+    colors = ['red','green','blue']
+    for i in range(3):
+        x, cdf = calculate_cdf(np.array(rgb_prescaled[:,:,i]).flatten())
+        plt.plot(x, cdf, c = colors[i])
+
+    
+    plt.ylim(-0.05,1.05)
+    if input_range is not None:
+        plt.xlim(input_range)
+        
+    plt.ylabel('CDF', fontsize = 16)
+    plt.xlabel('Input data', fontsize = 16)
+    plt.xticks(fontsize = 14)
+    plt.yticks(fontsize = 14)
+    plt.grid(True, alpha = 0.5)
+
+    if plot_logscale:
+        plt.xscale('log')
+
+
+
+    
+    plt.subplot(1,3,3)
+    colors = ['red','green','blue']
+    for i in range(3):
+        plt.scatter(np.array(rgb_prescaled[:,:,i]).flatten(),np.array(rgb[:,:,i]).flatten(), s = 1, c = colors[i])
+
+    plt.ylim(-0.05,1.05)
+    plt.ylabel('Output pixel value', fontsize = 16)
+    plt.xlabel('Input data', fontsize = 16)
+    plt.xticks(fontsize = 14)
+    plt.yticks(fontsize = 14)
+    plt.grid(True, alpha = 0.5)
+
+    if plot_logscale:
+        plt.xscale('log')
+
+    plt.tight_layout()
+    plt.show()
+    
