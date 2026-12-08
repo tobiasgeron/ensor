@@ -188,7 +188,7 @@ class TestMTFFunctions:
         np.random.seed(42)
         img = np.random.uniform(5.0, 45.0, size=(20, 20))
         
-        transformed = mtf_inverse(img, alpha=0.2, crop_fraction=1.0, x_max=100.0)
+        transformed = mtf_inverse(img, alpha=0.2, crop_fraction=1.0)
         
         # Check shape preservation and output range [0, 1]
         assert transformed.shape == (20, 20)
@@ -202,7 +202,7 @@ class TestMTFFunctions:
         img = np.linspace(10, 80, 400).reshape(20, 20)
         
         # Should execute successfully without throwing index or slice errors
-        transformed = mtf_inverse(img, alpha=0.25, crop_fraction=0.5, x_max=100.0)
+        transformed = mtf_inverse(img, alpha=0.25, crop_fraction=0.5)
         assert transformed.shape == (20, 20)
 
     def test_mtf_inverse_invalid_crop_fraction(self):
@@ -212,10 +212,10 @@ class TestMTFFunctions:
         img = np.ones((10, 10))
         
         with pytest.raises(AssertionError, match="crop_fraction should be between 0 and 1"):
-            mtf_inverse(img, alpha=0.2, crop_fraction=1.5, x_max=100.0)
+            mtf_inverse(img, alpha=0.2, crop_fraction=1.5)
             
         with pytest.raises(AssertionError, match="crop_fraction should be between 0 and 1"):
-            mtf_inverse(img, alpha=0.2, crop_fraction=-0.1, x_max=100.0)
+            mtf_inverse(img, alpha=0.2, crop_fraction=-0.1)
 
 
 
@@ -503,3 +503,44 @@ class TestEstimateNoise:
         estimated_noise = estimate_noise(img)
         
         assert np.isclose(estimated_noise, 0.0)
+
+
+
+
+class TestDiagnosticPlots:
+    def test_plot_diagnostic_single(self):
+        from ensor import plot_diagnostic_single
+
+        r = np.random.uniform(0, 10, size=(10, 10))
+        plot_diagnostic_single(r, func = asinh, show=False)
+        
+
+
+    def test_plot_diagnostic_color(self):
+        from ensor import plot_diagnostic_color
+
+        g = np.random.uniform(0, 10, size=(10, 10))
+        r = np.random.uniform(0, 10, size=(10, 10))
+        i = np.random.uniform(0, 10, size=(10, 10))
+
+
+        weights = {
+            'g' : (0, 0, 1.4),
+            'r' : (0, 1.0, 0),
+            'i' : (0.5, 0, 0),
+        }
+
+        bands = ['g','r','i']
+
+        plot_diagnostic_color([g,r,i], bands, weights, func = asinh, show = False)
+
+
+
+
+
+
+
+
+
+
+

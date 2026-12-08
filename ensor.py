@@ -720,7 +720,7 @@ def calculate_cdf(lst):
 
     
 
-def plot_diagnostic_single(img, func, plot_logscale = True, input_range = None, **kwargs,):
+def plot_diagnostic_single(img, func, plot_logscale = True, input_range = None, show = True, **kwargs,):
 
     greyscale = func(img, **kwargs)
 
@@ -768,10 +768,12 @@ def plot_diagnostic_single(img, func, plot_logscale = True, input_range = None, 
         plt.xscale('log')
     
     plt.tight_layout()
-    plt.show()
+
+    if show:
+        plt.show()
 
 
-def plot_diagnostic_color(imgs, bands, weights, func, plot_logscale = True, input_range = None, **kwargs,):
+def plot_diagnostic_color(imgs, bands, weights, func, plot_logscale = True, input_range = None, show = True, **kwargs,):
     
     rgb, rgb_prescaled = make_image(imgs, bands, weights, func, return_prescaled = True, **kwargs,)
 
@@ -823,5 +825,7 @@ def plot_diagnostic_color(imgs, bands, weights, func, plot_logscale = True, inpu
         plt.xscale('log')
 
     plt.tight_layout()
-    plt.show()
+
+    if show:
+        plt.show()
     
